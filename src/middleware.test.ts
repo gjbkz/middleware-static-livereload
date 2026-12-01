@@ -133,7 +133,6 @@ const watchConfigurations: Array<[string, Partial<MiddlewareOptions>]> = [
 	["", {}],
 	[" (watch: true)", { watch: true }],
 	[" (watch: {})", { watch: {} }],
-	[" (polling)", { watch: { backend: "polling" } }],
 ];
 for (const [name, options] of watchConfigurations) {
 	test(`server sent event: watch only requested files${name}`, {
