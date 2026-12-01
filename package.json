@@ -9,7 +9,7 @@
 		"url": "https://gojabako.zone"
 	},
 	"engines": {
-		"node": ">=14"
+		"node": ">=22.22"
 	},
 	"repository": "https://github.com/gjbkz/middleware-static-livereload",
 	"type": "module",

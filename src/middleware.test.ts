@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { isErrorWithCode } from "./isErrorWithCode.ts";
+import type { MiddlewareOptions } from "./middleware.ts";
 import { createServer, listenServerSentEvents } from "./server.test.ts";
 
 const listLinks = (html: string) => {
@@ -128,40 +129,55 @@ test("server sent event: connect", async (ctx) => {
 	sse.abort();
 });
 
-test("server sent event: watch only requested files", async (ctx) => {
-	const rootDir = await mkdtemp(join(tmpdir(), `${Date.now()}`));
-	const dir = join(rootDir, "dir");
-	await mkdir(dir, { recursive: true });
-	const file1 = join(dir, "file1.txt");
-	await writeFile(file1, `${Date.now()}`);
-	const file2 = join(dir, "file2.txt");
-	await writeFile(file2, `${Date.now()}`);
-	const scriptPath = "client.js";
-	const url = await createServer(ctx, { documentRoot: [rootDir], scriptPath });
-	await fetch(new URL("/dir/file2.txt", url));
-	const sseEndpoint = new URL(`/${scriptPath}/connect`, url);
-	const sse = await listenServerSentEvents(sseEndpoint);
-	const sseData1 = await sse.next();
-	assert.deepEqual(sseData1, {
-		done: false,
-		value: ["", "#1"],
+const watchConfigurations: Array<[string, Partial<MiddlewareOptions>]> = [
+	["", {}],
+	[" (watch: true)", { watch: true }],
+	[" (watch: {})", { watch: {} }],
+	[" (polling)", { watch: { backend: "polling" } }],
+];
+for (const [name, options] of watchConfigurations) {
+	test(`server sent event: watch only requested files${name}`, {
+		timeout: 10000,
+	}, async (ctx) => {
+		const rootDir = await mkdtemp(join(tmpdir(), `${Date.now()}`));
+		const dir = join(rootDir, "dir");
+		await mkdir(dir, { recursive: true });
+		const file1 = join(dir, "file1.txt");
+		await writeFile(file1, "unrequested");
+		const file2 = join(dir, "file2.txt");
+		await writeFile(file2, "requested");
+		const scriptPath = "client.js";
+		const url = await createServer(ctx, {
+			documentRoot: [rootDir],
+			scriptPath,
+			...options,
+		});
+		await (await fetch(new URL("/dir/file2.txt", url))).text();
+		const sseEndpoint = new URL(`/${scriptPath}/connect`, url);
+		const sse = await listenServerSentEvents(sseEndpoint);
+		ctx.after(() => sse.abort());
+		const sseData1 = await sse.next();
+		assert.deepEqual(sseData1, {
+			done: false,
+			value: ["", "#0"],
+		});
+		await writeFile(file1, "unrequested edit");
+		await writeFile(file2, "requested edit");
+		const sseData2 = await sse.next();
+		assert.deepEqual(sseData2, {
+			done: false,
+			value: ["change", "dir/file2.txt"],
+		});
+		await unlink(file1);
+		await unlink(file2);
+		const sseData3 = await sse.next();
+		assert.deepEqual(sseData3, {
+			done: false,
+			value: ["unlink", "dir/file2.txt"],
+		});
+		sse.abort();
 	});
-	await writeFile(file1, `${Date.now()}`);
-	await writeFile(file2, `${Date.now()}`);
-	const sseData2 = await sse.next();
-	assert.deepEqual(sseData2, {
-		done: false,
-		value: ["change", "dir/file2.txt"],
-	});
-	await unlink(file1);
-	await unlink(file2);
-	const sseData3 = await sse.next();
-	assert.deepEqual(sseData3, {
-		done: false,
-		value: ["unlink", "dir/file2.txt"],
-	});
-	sse.abort();
-});
+}
 
 // fileOperations tests
 

@@ -102,7 +102,7 @@ export interface MiddlewareOptions {
 const defaultOptions: MiddlewareOptions = {
 	documentRoot: process.cwd(),
 	baseDir: process.cwd(),
-	watch: { ignoreInitial: false },
+	watch: { ignoreInitial: true },
 	index: "index.html",
 	contentTypes: {
 		"image/png": [".png"],
