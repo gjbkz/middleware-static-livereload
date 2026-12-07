@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
 import type { FSWatcher } from "chokidar";
 import { LogLevel, middleware } from "../esm/middleware.mjs";
@@ -16,6 +16,7 @@ interface EventLog {
 const closeFunctions = new Set<() => Promise<unknown>>();
 let baseUrl: URL;
 let tempDirUrl: URL;
+let waitForWatched: (file: URL) => Promise<void>;
 let waitForEvent: (
 	name: string,
 	file: RegExp,
@@ -24,6 +25,14 @@ let waitForEvent: (
 ) => Promise<EventLog>;
 
 const createFileEventLogger = (fileWatcher: FSWatcher) => {
+	waitForWatched = async (file) => {
+		const filePath = fileURLToPath(file);
+		await expect
+			.poll(() => fileWatcher.getWatched()[path.dirname(filePath)] ?? [], {
+				timeout: 6000,
+			})
+			.toContain(path.basename(filePath));
+	};
 	const events: Array<EventLog> = [];
 	fileWatcher.on("all", (name, file) => {
 		events.push({ name, file, date: Date.now() });
@@ -160,10 +169,13 @@ test("reload css", async ({ page }) => {
 	await test.step("Open page.html", async () => {
 		await Promise.all([
 			page.goto(new URL(`${testName}/page.html`, baseUrl).href),
-			waitForEvent("add", /page\.html$/, 6000),
-			waitForEvent("add", /page\.css$/, 6000),
-			waitForEvent("add", /page\.js$/, 6000),
+			waitForWatched(new URL("page.html", testDir)),
+			waitForWatched(new URL("page.css", testDir)),
+			waitForWatched(new URL("page.js", testDir)),
 		]);
+		await page.waitForFunction(
+			"globalThis.liveReload?.eventSource.readyState === 1",
+		);
 	});
 	await test.step("Ensure page.css is loaded", async () => {
 		await expect(page.locator("#target")).toHaveCSS("height", "100px");
@@ -217,9 +229,12 @@ test("fetch-file", async ({ page }) => {
 	await test.step("Open page.html", async () => {
 		await Promise.all([
 			page.goto(new URL(`${testName}/page.html`, baseUrl).href),
-			waitForEvent("add", /page\.html$/, 6000),
-			waitForEvent("add", /page\.js$/, 6000),
+			waitForWatched(new URL("page.html", testDir)),
+			waitForWatched(new URL("page.js", testDir)),
 		]);
+		await page.waitForFunction(
+			"globalThis.liveReload?.eventSource.readyState === 1",
+		);
 	});
 	await test.step("Ensure page.js is loaded", async () => {
 		await expect(page.locator("#target1")).toHaveText(
@@ -231,7 +246,7 @@ test("fetch-file", async ({ page }) => {
 		await page.evaluate(
 			"fetch('test.txt').then(async (r) => document.querySelector('#target2').textContent = await r.text())",
 		);
-		await waitForEvent("add", /test\.txt$/, 6000);
+		await waitForWatched(new URL("test.txt", testDir));
 	});
 	await test.step("Ensure the script has executed", async () => {
 		await expect(page.locator("#target2")).toHaveText(testTextContent);

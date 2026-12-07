@@ -20,7 +20,8 @@ export const createFileWatcher = (
 		return options;
 	}
 	return watch([], {
-		ignoreInitial: false,
+		// Served files already exist. A pending initial add can absorb their first edit.
+		ignoreInitial: true,
 		awaitWriteFinish: { stabilityThreshold: 300 },
 		...(typeof options === "object" ? options : null),
 	});
